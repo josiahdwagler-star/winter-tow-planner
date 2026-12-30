@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Winter tow planner</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<meta name="description" content="Compares winter routes from Kansas to North Idaho for a truck and trailer, by departure day.">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon.png">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Overpass:wght@400;600;800&display=swap">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <div class="wrap top">
+    <h1>Winter tow planner</h1>
+    <button id="refresh" type="button">Refresh</button>
+  </div>
+  <div class="wrap controls">
+    <div class="seg" id="rigs" role="group" aria-label="Which rig"></div>
+    <label class="field">Starting from <select id="from"></select></label>
+  </div>
+</header>
+<main>
+  <section class="answer" aria-live="polite"><div class="wrap">
+    <h2 id="headline">Loading forecasts…</h2>
+    <p id="sub"></p>
+    <p id="status" class="small"></p>
+  </div></section>
+  <div class="wrap two">
+    <section>
+      <h2>Pick a day and route</h2>
+      <p class="small" id="gridnote"></p>
+      <table id="grid"></table>
+      <ul class="key" id="key"></ul>
+    </section>
+    <section>
+      <h2 id="maptitle">Route map</h2>
+      <svg id="map" role="img" aria-label="Map of the three routes, with the selected route's conditions marked"></svg>
+    </section>
+  </div>
+  <section class="wrap" id="detail"></section>
+  <section class="wrap" id="alerts"></section>
+  <section class="wrap">
+    <h2>Check the road before you roll</h2>
+    <p>This page can't see closures or chain controls. It only knows the weather. Check the state you're about to enter.</p>
+    <ul class="links" id="links"></ul>
+  </section>
+  <section class="wrap">
+    <details>
+      <summary>Chains and tires</summary>
+      <p><strong>Carry chains for both rigs.</strong> 4WD does not exempt you everywhere once you are towing. Signs at the pass always win over this summary.</p>
+      <dl>
+        <dt>Montana</dt><dd>When chains are required, vehicles towing a trailer must chain the drive wheels of one axle. MDT also accepts AutoSock. <a href="https://www.mdt.mt.gov/travinfo/chains.aspx">MDT chain rules</a></dd>
+        <dt>Oregon</dt><dd>The 4WD exemption does not apply while towing. Expect to chain the drive axle and a braked trailer axle. <a href="https://tripcheck.com/Pages/Minimum-Chain-Requirements">Oregon minimums</a></dd>
+        <dt>Washington</dt><dd>Combinations rated over 10,000 lb must chain up when chains are required, even with 4WD. Add the truck and trailer GVWR stickers; both rigs are probably over. <a href="https://wsdot.wa.gov/travel/commercial-vehicles/route-commercial-vehicle-restrictions/chain-requirements-vehicles-over-10000-pounds">WSDOT rules</a></dd>
+        <dt>Wyoming</dt><dd>Level 1 allows 4WD, adequate snow tires or chains. Level 2 needs chains, or all-wheel drive with M+S tires. High winds can also close roads by vehicle weight. <a href="https://dot.state.wy.us/home/travel/winter/chain_law.html">WYDOT chain law</a></dd>
+        <dt>Idaho</dt><dd>The chain law for Lookout and Fourth of July passes appears to be aimed at commercial trucks. Confirm on Idaho 511.</dd>
+        <dt>Utah</dt><dd>Not confirmed. Check UDOT before using this route.</dd>
+      </dl>
+      <p>Before buying, check each owner's manual for which chains, cables or socks fit. Large factory wheels often have little clearance. Practice fitting them once at home. Look for the three-peak mountain snowflake on each tire's sidewall.</p>
+      <p>If the F-150's hitch uses a friction sway bar, check its manual: many say to loosen or remove it on snow or ice.</p>
+    </details>
+    <details>
+      <summary>Trip settings</summary>
+      <div class="form">
+        <label>First day you could leave <input type="date" id="first"></label>
+        <label>Days to compare <input type="number" id="count" min="1" max="14" inputmode="numeric"></label>
+        <label>Leave at <select id="depart"></select></label>
+        <label>Pace <select id="pace"><option value="12">2 long days (up to 12 h driving)</option><option value="9">3 easier days (up to 9 h driving)</option></select></label>
+        <label>Dry-road towing speed <input type="number" id="speed" min="50" max="80" inputmode="numeric"></label>
+      </div>
+      <p><button id="copy" type="button">Copy link with these settings</button> <span id="copied" class="small" role="status"></span></p>
+      <p class="small">Settings stay on this phone. Speed is saved separately for each rig.</p>
+    </details>
+    <details>
+      <summary>How the ratings work</summary>
+      <table class="limits" id="limits"></table>
+      <p>Each stop is judged at the hour you'd get there, not for the day as a whole. “Stop” conditions end the day at the last town before them. Active weather warnings count too. Low visibility only means “Stop” when snow and wind are causing it. Forecast fog is shown as a caution, because long-range models predict too much of it.</p>
+      <p>Driving time allows for a fuel or kid-and-dog stop of about half an hour every 2½ hours, and slower speeds in bad weather. A last day can run to 13½ hours if that finishes the trip.</p>
+      <p>The first week uses National Weather Service forecasts. Beyond that it uses Open-Meteo's long-range blend, up to 16 days. Past about 5 days, treat it as a hint, not a plan. Gusts are forecast for an area, so exposed cuts and bridges can be worse.</p>
+    </details>
+  </section>
+</main>
+<footer class="wrap small">Forecasts: <a href="https://www.weather.gov">National Weather Service</a> and <a href="https://open-meteo.com">Open-Meteo</a>. Roads: <a href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors</a>. A planning aid only. The driver decides.</footer>
+<script src="routes.js"></script>
+<script src="engine.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

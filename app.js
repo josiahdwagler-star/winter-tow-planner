@@ -1,0 +1,216 @@
+/* Page code: fetches forecasts, remembers them for dead zones, and draws the results. */
+{
+const E = Engine, D = ROUTE_DATA, P = D.points, $ = id => document.getElementById(id);
+const ROUTES = {
+  north: { name: 'Casper & Billings', roads: 'I-80, I-25, I-90' },
+  monida: { name: 'Utah & Butte', roads: 'I-80, I-15, I-90' },
+  boise: { name: 'Utah & Boise', roads: 'I-80, I-84, US-395, I-90' },
+};
+const LEVELS = ['Good', 'Slow down', 'Rough', 'Stop'];
+const VERDICT = {
+  go: ['0', 'Go'], care: ['2', 'Rough'], partway: ['3', 'Part way'], wait: ['3', 'Wait'], early: ['n', 'Too early'], open: ['0', 'OK so far'],
+};
+const LINKS = [['Kansas', 'https://www.kandrive.gov'], ['Nebraska', 'https://511.nebraska.gov'], ['Wyoming', 'https://www.wyoroad.info'], ['Montana', 'https://www.511mt.net'], ['Idaho', 'https://511.idaho.gov'], ['Utah', 'https://www.udottraffic.utah.gov'], ['Oregon', 'https://tripcheck.com'], ['Washington', 'https://wsdot.com/travel/real-time/mountainpasses']];
+
+const el = (tag, attrs = {}, ...kids) => { const n = document.createElement(tag); for (const k in attrs) if (attrs[k] != null) n.setAttribute(k, attrs[k]); n.append(...kids.filter(x => x != null)); return n; };
+const SVG = 'http://www.w3.org/2000/svg';
+const sv = (tag, attrs, text) => { const n = document.createElementNS(SVG, tag); for (const k in attrs) n.setAttribute(k, attrs[k]); if (text) n.textContent = text; return n; };
+// Every rating has its own shape as well as a colour.
+const SHAPE = { 0: 'M8 1a7 7 0 1 0 0 14A7 7 0 0 0 8 1z', 1: 'M8 1 15.5 14.5H.5z', 2: 'M8 .5 15.5 8 8 15.5.5 8z', 3: 'M5 .8h6L15.2 5v6L11 15.2H5L.8 11V5z', n: 'M8 2a6 6 0 1 0 0 12A6 6 0 0 0 8 2z' };
+const MARK = { 0: 'M4.8 8.2 7 10.5l4.2-4.6', 1: 'M8 6v4M8 12v.5', 2: 'M8 4.5v4.2M8 11v.5', 3: 'M5.5 5.5l5 5M10.5 5.5l-5 5', n: '' };
+function shape(l) { const g = sv('g', {}); g.append(sv('path', { d: SHAPE[l], fill: l === 'n' ? 'var(--bg)' : `var(--l${l})`, stroke: l === 'n' ? 'var(--ln)' : 'none', 'stroke-width': 2 }), sv('path', { d: MARK[l], fill: 'none', stroke: l === 1 || l === 2 || l === '1' || l === '2' ? '#111' : '#fff', 'stroke-width': 1.8, 'stroke-linecap': 'round' })); return g; }
+function icon(l) { const s = sv('svg', { viewBox: '0 0 16 16', class: 'ic', 'aria-hidden': 'true' }); s.append(shape(l)); return s; }
+
+// ---- Settings: this phone only, or carried in a link after the # (never sent to a server) ----
+const load = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
+const save = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch { return false; } };
+const okDate = s => /^\d{4}-\d\d-\d\d$/.test(s || '') && !isNaN(Date.parse(s));
+const clampN = (v, a, b, d) => Number.isFinite(+v) && +v ? Math.min(b, Math.max(a, Math.round(+v))) : d;
+const cfg = Object.assign({ rig: 'yukon', first: '', count: 8, depart: 6, maxDrive: 12, speed: {}, from: 'sterling' }, load('cfg', {}));
+const q = new URLSearchParams(location.hash.slice(1));
+if ([...q].length) {
+  if (E.RIGS[q.get('rig')]) cfg.rig = q.get('rig');
+  if (okDate(q.get('first'))) cfg.first = q.get('first');
+  if (q.has('days')) cfg.count = clampN(q.get('days'), 1, 14, 8);
+  if (q.has('leave')) cfg.depart = clampN(q.get('leave'), 4, 12, 6);
+  if (q.has('hours')) cfg.maxDrive = +q.get('hours') === 9 ? 9 : 12;
+  save('cfg', cfg); history.replaceState(null, '', location.pathname + location.search);
+}
+if (!P[cfg.from]) cfg.from = 'sterling';
+
+// ---- Dates ----
+const fmtD = (iso, o = { weekday: 'short', month: 'short', day: 'numeric' }) => new Intl.DateTimeFormat('en-US', { ...o, timeZone: 'UTC' }).format(Date.parse(iso));
+const fmtT = (ms, tz) => new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute: '2-digit', timeZone: tz }).format(Math.round(ms / 9e5) * 9e5);
+const fmtDT = (ms, tz) => new Intl.DateTimeFormat('en-US', { weekday: 'short', hour: 'numeric', timeZone: tz }).format(ms);
+const hrs = h => { const m = Math.round(h * 4) * 15; return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h${m % 60 ? ' ' + m % 60 + ' min' : ''}`; };
+
+// ---- Forecasts ----
+const N = 24 * 18, ids = Object.keys(P);
+let wx = load('wx', null), busy = false, problem = '';
+async function getJSON(url, ms = 20000) {
+  const c = new AbortController(), t = setTimeout(() => c.abort(), ms);
+  try { const r = await fetch(url, { signal: c.signal }); if (!r.ok) throw Error(r.status); return await r.json(); } finally { clearTimeout(t); }
+}
+async function pool(list, n, fn) { const q = [...list]; await Promise.all(Array.from({ length: n }, async () => { while (q.length) await fn(q.shift()); })); }
+async function refresh() {
+  if (busy) return; busy = true; $('refresh').disabled = true; $('refresh').textContent = 'Updating…';
+  const t0 = Math.floor(Date.now() / 864e5) * 864e5 - 864e5, nws = {}; let om = {}, omOK = false, alerts = null;
+  const omURL = 'https://api.open-meteo.com/v1/forecast?' + new URLSearchParams({ latitude: ids.map(i => P[i].lat), longitude: ids.map(i => P[i].lon), hourly: 'temperature_2m,wind_gusts_10m,snowfall,rain,visibility,weather_code', forecast_days: 16, past_days: 1, timeformat: 'unixtime', wind_speed_unit: 'mph', temperature_unit: 'fahrenheit', precipitation_unit: 'inch' });
+  const zones = [...new Set(ids.flatMap(i => P[i].zones))];
+  await Promise.all([
+    getJSON(omURL, 30000).then(j => { om = E.parseOpenMeteo(j, ids); omOK = true; }).catch(() => {}),
+    getJSON('https://api.weather.gov/alerts/active?zone=' + zones.join(',')).then(j => { alerts = j.features.map(f => slim(f.properties)); }).catch(() => {}),
+    pool(ids, 6, async i => { for (let k = 0; k < 2 && !nws[i]; k++) try { nws[i] = E.parseNWS(await getJSON('https://api.weather.gov/gridpoints/' + P[i].grid), t0, N); } catch { /* the other source covers it */ } }),
+  ]);
+  const got = Object.keys(nws).length;
+  if (omOK || got > ids.length / 2) {
+    const F = {}, r = x => x == null ? null : Math.round(x * 100) / 100;
+    for (const i of ids) { const f = E.merge(om[i], nws[i]); if (f) { for (const k of ['temp', 'gust', 'snow', 'rain', 'ice', 'vis']) f[k] = f[k].map(r); F[i] = f; } }
+    wx = { at: Date.now(), F, om: omOK, nws: got, alerts };
+    problem = ''; if (!save('wx', wx)) problem = 'This phone would not save the forecast for offline use.';
+  } else problem = wx ? 'Could not update. Showing the last saved forecast.' : 'Could not reach the forecast services. Check your signal and tap Refresh.';
+  busy = false; $('refresh').disabled = false; $('refresh').textContent = 'Refresh'; draw();
+}
+const slim = p => ({ event: p.event, head: p.headline, text: [p.description, p.instruction].filter(Boolean).join('\n\n'), from: Date.parse(p.onset || p.effective), to: Date.parse(p.ends || p.expires), at: ids.filter(i => P[i].zones.some(z => ((p.geocode || {}).UGC || []).includes(z))) });
+
+// ---- Compute every option ----
+let picked = null, touched = false;
+function options() {
+  const F = {}; for (const i in (wx ? wx.F : {})) F[i] = { ...wx.F[i], alerts: [] };
+  for (const a of (wx && wx.alerts) || []) { const level = E.alertLevel(a.event); if (level) for (const i of a.at) if (F[i]) F[i].alerts.push({ from: a.from, to: a.to, level, text: a.event }); }
+  const now = Date.now(), tz = P[cfg.from].tz; let today = E.localDate(now, tz);
+  if (E.localHour(now, tz) > 17) today = E.addDays(today, 1);
+  const onRoad = cfg.from !== 'sterling', first = !onRoad && cfg.first > today ? cfg.first : today;
+  const routes = Object.keys(ROUTES).filter(r => D.routes[r].includes(cfg.from));
+  const settings = { depart: cfg.depart, maxDrive: cfg.maxDrive, stretch: cfg.maxDrive === 9 ? 10 : 13.5 }, list = [];
+  for (let k = 0; k < cfg.count; k++) for (const route of routes) {
+    const r = E.simulate(D, F, { route, rig: cfg.rig, from: cfg.from, date: E.addDays(first, k), now, speed: cfg.speed[cfg.rig], settings });
+    r.key = r.date + route; r.cost = E.cost(r, first); r.show = r.coverage < 0.95 && r.verdict === 'go' ? 'open' : r.verdict; list.push(r);
+  }
+  return { list, routes, first, best: list.reduce((a, b) => !a || b.cost < a.cost ? b : a, null) };
+}
+
+// ---- Words ----
+const place = id => P[id].name;
+function lead(r) { return E.dayDiff(E.localDate(Date.now(), P[r.from].tz), r.date); }
+function confidence(r) { const d = lead(r) + r.days.length - 1; return d <= 3 ? 'Forecast confidence is good.' : d <= 6 ? 'Forecast confidence is fair. Check again the day before.' : 'This is a long-range outlook and will change.'; }
+function story(r) {
+  if (r.verdict === 'early') return 'The forecast doesn’t reach this far yet.';
+  const d1 = r.days[0], out = [];
+  if (d1.waited) { const go = r.days.find(d => !d.waited); out.push(`${place(d1.blocker.id)} has stop conditions that day.`, go ? `First clear start is ${fmtD(go.date)}.` : 'No clear start in the forecast.'); }
+  const nights = []; for (const d of r.days.slice(0, -1)) if (!d.waited || nights.length) { const l = nights[nights.length - 1]; if (l && l.to === d.to) l.n++; else nights.push({ to: d.to, n: 1 }); }
+  if (nights.length) out.push('Overnight in ' + nights.map(n => place(n.to) + (n.n > 1 ? ` (${n.n} nights)` : '')).join(', then ') + '.');
+  if (r.stopped && !d1.waited) out.push(`Stopping short because of ${place(r.stopped.blocker.id)}: ${r.stopped.blocker.reasons[0].text.toLowerCase()}.`);
+  if (r.finished) { const e = r.days[r.days.length - 1]; out.push(`Arrive ${fmtD(r.arriveDate)}, about ${fmtT(r.arriveMs, P[e.to].tz)}${r.coverage < .95 ? ' if the rest holds' : ''}.`); }
+  else out.push('No way through within the forecast.');
+  if (r.coverage < .95 && r.coverage > 0) out.push(`The forecast covers ${Math.round(r.coverage * 100)}% of the drive.`);
+  return out.join(' ');
+}
+
+// ---- Draw ----
+function draw() {
+  save('cfg', cfg); controls();
+  const o = options(), { list, best } = o;
+  if (!touched || !list.some(r => r.key === picked)) picked = best && best.key;
+  const sel = list.find(r => r.key === picked);
+  const age = wx ? (Date.now() - wx.at) / 6e4 : 0;
+  if (wx && best) {
+    const v = best.verdict, name = ROUTES[best.route].name;
+    $('headline').textContent = v === 'early' ? 'Too early to call' : v === 'wait' ? `Wait until ${fmtD((best.days.find(d => !d.waited) || best.days[best.days.length - 1]).date)}` : `Best bet: ${fmtD(best.date)} by ${name}`;
+    const end = E.localDate(Math.max(...Object.values(wx.F).map(f => { let i = f.temp.length - 1; while (i > 0 && f.temp[i] == null) i--; return f.t0 + i * E.HOUR; })), 'America/Denver');
+    $('sub').textContent = v === 'early' ? `Forecasts reach ${fmtD(end)}. The first day you're comparing is ${fmtD(o.first)}.` : story(best) + ' ' + confidence(best);
+  } else { $('headline').textContent = busy ? 'Loading forecasts…' : 'No forecast yet'; $('sub').textContent = ''; }
+  const st = []; if (problem) st.push(problem);
+  if (wx) {
+    st.push(`Updated ${age < 1.5 ? 'just now' : age < 90 ? Math.round(age) + ' min ago' : age < 2880 ? Math.round(age / 60) + ' hours ago' : Math.round(age / 1440) + ' days ago'}.`);
+    if (age > 360) st.push('That is old: refresh before relying on it.');
+    if (!wx.om) st.push('The long-range forecast is unavailable right now, so only about a week is covered, and visibility isn’t checked.');
+    if (wx.nws < ids.length) st.push(`${ids.length - wx.nws} of ${ids.length} places have no National Weather Service forecast right now.`);
+    if (!wx.alerts) st.push('Weather alerts could not be loaded.');
+  }
+  $('status').textContent = st.join(' ');
+  grid(o); map(sel); detail(sel); alerts(sel);
+}
+function controls() {
+  $('rigs').replaceChildren(...Object.entries(E.RIGS).map(([k, r]) => { const b = el('button', { type: 'button', 'aria-pressed': k === cfg.rig }, r.name); b.onclick = () => { cfg.rig = k; touched = false; draw(); }; return b; }));
+  $('from').value = cfg.from; $('first').value = cfg.first; $('count').value = cfg.count; $('depart').value = cfg.depart; $('pace').value = cfg.maxDrive;
+  $('speed').value = cfg.speed[cfg.rig] || E.RIGS[cfg.rig].speed;
+}
+function grid({ list, routes, first, best }) {
+  const head = el('tr', {}, el('th', { scope: 'col' }, 'Leave'), ...routes.map(r => el('th', { scope: 'col' }, ROUTES[r].name)));
+  const dates = [...new Set(list.map(r => r.date))];
+  $('grid').replaceChildren(el('thead', {}, head), el('tbody', {}, ...dates.map(d => el('tr', {}, el('th', { scope: 'row' }, fmtD(d, { weekday: 'short' }), el('br'), fmtD(d, { month: 'short', day: 'numeric' })),
+    ...routes.map(route => {
+      const r = list.find(x => x.date === d && x.route === route), [l, label] = VERDICT[r.show];
+      const lv = r.show === 'go' || r.show === 'open' ? r.worst : l;
+      const sub = r.verdict === 'early' ? '' : r.finished ? `Arrive ${fmtD(r.arriveDate, { weekday: 'short' })} ${+r.arriveDate.slice(8)}` : 'No way through';
+      const b = el('button', { type: 'button', 'aria-pressed': r.key === picked, title: story(r) }, icon(lv), label, el('small', {}, sub + (r.key === best.key && r.verdict !== 'early' ? ' · best' : '')));
+      b.onclick = () => { picked = r.key; touched = true; draw(); if (innerWidth < 900) $('detail').scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion:reduce)').matches ? 'auto' : 'smooth' }); };
+      return el('td', {}, b);
+    })))));
+  $('gridnote').textContent = 'Tap one to see the full plan below.';
+}
+$('key').replaceChildren(...LEVELS.map((t, i) => el('li', {}, icon(i), t)), el('li', {}, icon('n'), 'No forecast'));
+
+const LABELS = { sterling: [0, 20, 'middle'], kearney: [16, -11, 'middle'], cheyenne: [6, 22, 'start'], casper: [-10, 5, 'end'], buffalo: [10, 5, 'start'], billings: [4, -11, 'start'], bozeman: [2, 20, 'middle'], butte: [-8, 16, 'end'], missoula: [8, -8, 'start'], postfalls: [-4, -12, 'start'], ogden: [11, 5, 'start'], rawlins: [0, 21, 'middle'], idahofalls: [10, 5, 'start'], boise: [0, 21, 'middle'], pendleton: [8, 21, 'end'], tremonton: [-9, 14, 'end'] };
+function map(sel) {
+  const W = 480, x0 = -121.4, x1 = -96.6, y1 = 48.7, y0 = 37.2, k = Math.cos(43 * Math.PI / 180), s = (W - 16) / ((x1 - x0) * k), H = (y1 - y0) * s;
+  const X = lon => 8 + (lon - x0) * k * s, Y = lat => (y1 - lat) * s, m = $('map');
+  m.setAttribute('viewBox', `0 0 ${W} ${Math.round(H)}`); m.replaceChildren();
+  const path = key => 'M' + D.legs[key].line.map(c => X(c[0]).toFixed(1) + ' ' + Y(c[1]).toFixed(1)).join('L');
+  for (const key in D.legs) m.append(sv('path', { d: path(key), fill: 'none', stroke: 'var(--ln)', 'stroke-width': 3, 'stroke-linejoin': 'round' }));
+  if (!sel) return;
+  $('maptitle').textContent = `${ROUTES[sel.route].name}, leaving ${fmtD(sel.date)}`;
+  const rt = D.routes[sel.route], at = rt.indexOf(cfg.from), lv = {}, stops = new Set();
+  for (const d of sel.days) { for (const t of d.steps) lv[t.id] = t.level == null ? 'n' : t.level; if (d.blocker && d.waited) lv[d.blocker.id] = 3; }
+  if (sel.stopped) lv[sel.stopped.blocker.id] = 3;
+  for (const d of sel.days.slice(0, -1)) stops.add(d.to);
+  for (let i = at; i < rt.length - 1; i++) m.append(sv('path', { d: path(rt[i] + '-' + rt[i + 1]), fill: 'none', stroke: 'var(--link)', 'stroke-width': 5, 'stroke-linejoin': 'round', 'stroke-linecap': 'round' }));
+  for (const i of rt.slice(at)) { const l = lv[i] ?? 'n', z = l >= 2 ? 1.15 : .8, g = shape(l); g.setAttribute('transform', `translate(${X(P[i].lon) - 8 * z} ${Y(P[i].lat) - 8 * z}) scale(${z})`); g.append(sv('title', {}, `${place(i)}: ${l === 'n' ? 'no forecast' : LEVELS[l]}`)); m.append(g); }
+  for (const i in LABELS) { const [dx, dy, a] = LABELS[i], on = rt.includes(i); if (!on && ['kearney', 'rawlins'].includes(i)) continue; m.append(sv('text', { x: X(P[i].lon) + dx, y: Y(P[i].lat) + dy, 'text-anchor': a, opacity: on ? 1 : .65 }, place(i) + (stops.has(i) ? ' (night)' : ''))); }
+}
+function detail(r) {
+  const box = $('detail'); if (!r || !wx) return box.replaceChildren();
+  const out = [el('h2', {}, `${fmtD(r.date, { weekday: 'long', month: 'long', day: 'numeric' })} by ${ROUTES[r.route].name}`), el('p', {}, story(r))];
+  if (r.verdict !== 'early') out.push(el('p', { class: 'small' }, `${Math.round(r.miles).toLocaleString()} miles, ${hrs(r.drive)} of driving plus stops, about ${hrs(r.dark)} of it in the dark. ${ROUTES[r.route].roads}.`));
+  if (cfg.from === 'sterling' || ['kearney', 'northplatte', 'sidney', 'cheyenne'].includes(cfg.from)) out.push(el('p', { class: 'note' }, r.route === 'north' ? 'Cheyenne is the decision point: I-25 north for this route, or stay on I-80 for the Utah routes.' : 'Two decision points: Cheyenne (I-80 west, or I-25 north instead) and Tremonton, Utah (I-15 to Butte, or I-84 to Boise).'));
+  const days = el('div', { class: 'days' }); let n = 0;
+  for (const d of r.days) {
+    const sec = el('div'); days.append(sec);
+    if (d.waited) { sec.append(el('h3', {}, `${fmtD(d.date)}: wait in ${place(d.from)}`), el('p', {}, d.blocker ? `${place(d.blocker.id)}: ${d.blocker.reasons.map(x => x.text).join(', ')}.` : 'No town within reach.')); continue; }
+    sec.append(el('h3', {}, `Day ${++n}, ${fmtD(d.date)}: to ${place(d.to)}`), el('p', { class: 'small' }, `${Math.round(d.mi)} miles, ${hrs(d.drive)} driving, ${hrs((d.arrive - d.depart) / E.HOUR)} door to door`));
+    const li = t => el('li', {}, el('time', {}, fmtT(t.ms, P[t.id].tz)), icon(t.level == null ? 'n' : t.level), el('div', {}, el('b', {}, place(t.id)), ` ${P[t.id].st}`, t.level > 1 ? `\u00a0– ${LEVELS[t.level]}` : '', el('small', {}, t.level == null ? 'No forecast yet' : (t.reasons.map(x => x.text).join('; ') || 'No concerns') + `. ${Math.round(t.temp)}°F, gusts ${Math.round(t.gust)} mph${t.dark > 0.05 && t !== d.steps[0] ? ', dark' : ''}`)));
+    const ul = el('ol', { class: 'steps' }, ...d.steps.map(li)); sec.append(ul);
+    if (d.why === 'blocked') { ul.append(li(d.blocker)); sec.append(el('p', { class: 'note' }, `Stop in ${place(d.to)}. ${place(d.blocker.id)} is the problem ahead.`)); }
+  }
+  out.push(days, el('p', { class: 'small' }, 'Times are local to each place.')); box.replaceChildren(...out);
+}
+function alerts(sel) {
+  const box = $('alerts'); if (!wx || !wx.alerts || !sel) return box.replaceChildren();
+  const rt = D.routes[sel.route].slice(D.routes[sel.route].indexOf(cfg.from)), now = Date.now();
+  const list = wx.alerts.filter(a => a.to > now && a.at.some(i => rt.includes(i))).sort((a, b) => E.alertLevel(b.event) - E.alertLevel(a.event) || a.from - b.from);
+  box.replaceChildren(el('h2', {}, `Weather alerts on this route now (${list.length})`), ...(list.length ? list.map(a => {
+    const w = a.at.filter(i => rt.includes(i)), tz = P[w[0]].tz, s = el('summary', {}, el('span', {}, icon(E.alertLevel(a.event)), `${a.event}: ${w.map(place).join(', ')}`, el('span', { class: 'small', style: 'display:block' }, `${fmtDT(a.from, tz)} to ${fmtDT(a.to, tz)}`)));
+    return el('details', {}, s, el('p', {}, a.text));
+  }) : [el('p', {}, 'None in force right now.')]));
+}
+
+// ---- Fixed content and events ----
+$('links').replaceChildren(...LINKS.map(([n, u]) => el('li', {}, el('a', { href: u, target: '_blank', rel: 'noopener' }, n))));
+const L = E.LIMITS, lim = (n, a, u) => el('tr', {}, el('th', { scope: 'row' }, n), ...[0, 1, 2].map(i => el('td', {}, a[i] == null ? '–' : a[i] + u)));
+$('limits').replaceChildren(el('thead', {}, el('tr', {}, el('th'), ...LEVELS.slice(1).map(t => el('th', { scope: 'col' }, t)))), el('tbody', {}, lim('Gusts, dry road', L.gust, ' mph'), lim('Gusts, slick road', L.gustSlick, ' mph'), lim('Snow in 6 hours', L.snow6, ' in'), lim('Visibility under', L.vis, ' mi'), lim('Colder than', L.cold, '°F'), el('tr', {}, el('th', { scope: 'row' }, 'Freezing rain'), el('td', {}, '–'), el('td', {}, 'Light drizzle'), el('td', {}, 'Any'))));
+const towns = []; for (const r of Object.values(D.routes)) for (const i of r) if (P[i].town && i !== 'postfalls' && !towns.includes(i)) towns.push(i);
+$('from').replaceChildren(...towns.map(i => el('option', { value: i }, `${place(i)}, ${P[i].st}`)));
+$('depart').replaceChildren(...[4, 5, 6, 7, 8, 9].map(h => el('option', { value: h }, `${h}:00 am`)));
+const on = (id, fn) => $(id).addEventListener('change', e => { fn(e.target.value); touched = false; draw(); });
+on('from', v => cfg.from = v); on('first', v => cfg.first = okDate(v) ? v : ''); on('count', v => cfg.count = clampN(v, 1, 14, 8));
+on('depart', v => cfg.depart = +v); on('pace', v => cfg.maxDrive = +v); on('speed', v => cfg.speed[cfg.rig] = clampN(v, 50, 80, E.RIGS[cfg.rig].speed));
+$('refresh').onclick = refresh;
+$('copy').onclick = async () => {
+  const url = location.origin + location.pathname + '#' + new URLSearchParams({ rig: cfg.rig, days: cfg.count, leave: cfg.depart, hours: cfg.maxDrive, ...(cfg.first ? { first: cfg.first } : {}) });
+  try { await navigator.clipboard.writeText(url); $('copied').textContent = 'Copied.'; } catch { $('copied').textContent = url; }
+};
+draw(); if (!wx || Date.now() - wx.at > 36e5) refresh();
+document.addEventListener('visibilitychange', () => { if (!document.hidden && (!wx || Date.now() - wx.at > 36e5)) refresh(); });
+if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js');
+}
