@@ -42,6 +42,15 @@
       <svg id="map" role="img" aria-label="Map of the three routes, with the selected route's conditions marked"></svg>
     </section>
   </div>
+  <section class="wrap" id="storms">
+    <h2>Storm tracker</h2>
+    <p>Bigger picture: whole regions over the next two weeks, not single towns. These are forecasts, not current conditions.</p>
+    <div id="stormlist"></div>
+    <div class="scroll" id="stormscroll" tabindex="0" role="region" aria-label="Storm outlook by region and day, scrolls sideways"><table id="stormgrid"></table></div>
+    <p class="note" id="stormcell" role="status">Tap a square for details.</p>
+    <ul class="key" id="stormkey"></ul>
+    <p class="small">Official outlooks: <a href="https://www.wpc.ncep.noaa.gov/wwd/winter_wx.shtml" target="_blank" rel="noopener">national winter storm forecast</a> and <a href="https://www.cpc.ncep.noaa.gov/products/predictions/threats/threats.php" target="_blank" rel="noopener">8 to 14 day hazards</a>.</p>
+  </section>
   <section class="wrap" id="detail"></section>
   <section class="wrap" id="alerts"></section>
   <section class="wrap">
@@ -81,6 +90,7 @@
       <table class="limits" id="limits"></table>
       <p>Each stop is judged at the hour you'd get there, not for the day as a whole. “Stop” conditions end the day at the last town before them. Active weather warnings count too. Low visibility only means “Stop” when snow and wind are causing it. Forecast fog is shown as a caution, because long-range models predict too much of it.</p>
       <p>Driving time allows for a fuel or kid-and-dog stop of about half an hour every 2½ hours, and slower speeds in bad weather. A last day can run to 13½ hours if that finishes the trip.</p>
+      <p>The storm tracker compares the US (GFS) and European (ECMWF) models over nine regions. A storm means a third or more of a region gets 3 in of snow in a day, 1 in with 40 mph gusts, or 50 mph gusts. Major means 6 in, 3 in with 40 mph gusts, 58 mph gusts, or widespread freezing rain. The tracker does not change the ratings in the day and route table, which come from forecasts along the road.</p>
       <p>The first week uses National Weather Service forecasts. Beyond that it uses Open-Meteo's long-range blend, up to 16 days. Past about 5 days, treat it as a hint, not a plan. Gusts are forecast for an area, so exposed cuts and bridges can be worse.</p>
     </details>
   </section>
@@ -88,6 +98,7 @@
 <footer class="wrap small">Forecasts: <a href="https://www.weather.gov">National Weather Service</a> and <a href="https://open-meteo.com">Open-Meteo</a>. Roads: <a href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors</a>. A planning aid only. The driver decides.</footer>
 <script src="routes.js"></script>
 <script src="engine.js"></script>
+<script src="storms.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

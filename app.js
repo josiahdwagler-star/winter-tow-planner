@@ -46,6 +46,7 @@ const hrs = h => { const m = Math.round(h * 4) * 15; return m < 60 ? `${m} min` 
 
 // ---- Forecasts ----
 const N = 24 * 18, ids = Object.keys(P);
+const S = Storms, STALE = 36e5, needs = () => !wx || Date.now() - wx.at > STALE || (!wx.storm && Date.now() - wx.at > 6e4);
 let wx = load('wx', null), busy = false, problem = '';
 async function getJSON(url, ms = 20000) {
   const c = new AbortController(), t = setTimeout(() => c.abort(), ms);
@@ -54,11 +55,13 @@ async function getJSON(url, ms = 20000) {
 async function pool(list, n, fn) { const q = [...list]; await Promise.all(Array.from({ length: n }, async () => { while (q.length) await fn(q.shift()); })); }
 async function refresh() {
   if (busy) return; busy = true; $('refresh').disabled = true; $('refresh').textContent = 'Updating…';
-  const t0 = Math.floor(Date.now() / 864e5) * 864e5 - 864e5, nws = {}; let om = {}, omOK = false, alerts = null;
+  const t0 = Math.floor(Date.now() / 864e5) * 864e5 - 864e5, nws = {}; let storm = null, om = {}, omOK = false, alerts = null;
   const omURL = 'https://api.open-meteo.com/v1/forecast?' + new URLSearchParams({ latitude: ids.map(i => P[i].lat), longitude: ids.map(i => P[i].lon), hourly: 'temperature_2m,wind_gusts_10m,snowfall,rain,visibility,weather_code', forecast_days: 16, past_days: 1, timeformat: 'unixtime', wind_speed_unit: 'mph', temperature_unit: 'fahrenheit', precipitation_unit: 'inch' });
+  const stormURL = 'https://api.open-meteo.com/v1/forecast?' + new URLSearchParams({ latitude: S.POINTS.map(p => p.lat), longitude: S.POINTS.map(p => p.lon), daily: 'snowfall_sum,wind_gusts_10m_max,weather_code', models: Object.keys(S.MODELS), forecast_days: 16, timezone: 'America/Denver', wind_speed_unit: 'mph', precipitation_unit: 'inch' });
   const zones = [...new Set(ids.flatMap(i => P[i].zones))];
   await Promise.all([
     getJSON(omURL, 30000).then(j => { om = E.parseOpenMeteo(j, ids); omOK = true; }).catch(() => {}),
+    getJSON(stormURL, 30000).then(j => { storm = { at: Date.now(), ...S.parse(j) }; }).catch(() => {}),
     getJSON('https://api.weather.gov/alerts/active?zone=' + zones.join(',')).then(j => { alerts = j.features.map(f => slim(f.properties)); }).catch(() => {}),
     pool(ids, 6, async i => { for (let k = 0; k < 2 && !nws[i]; k++) try { nws[i] = E.parseNWS(await getJSON('https://api.weather.gov/gridpoints/' + P[i].grid), t0, N); } catch { /* the other source covers it */ } }),
   ]);
@@ -66,7 +69,7 @@ async function refresh() {
   if (omOK || got > ids.length / 2) {
     const F = {}, r = x => x == null ? null : Math.round(x * 100) / 100;
     for (const i of ids) { const f = E.merge(om[i], nws[i]); if (f) { for (const k of ['temp', 'gust', 'snow', 'rain', 'ice', 'vis']) f[k] = f[k].map(r); F[i] = f; } }
-    wx = { at: Date.now(), F, om: omOK, nws: got, alerts };
+    wx = { at: Date.now(), F, om: omOK, nws: got, alerts, storm: storm || (wx && wx.storm) || null };
     problem = ''; if (!save('wx', wx)) problem = 'This phone would not save the forecast for offline use.';
   } else problem = wx ? 'Could not update. Showing the last saved forecast.' : 'Could not reach the forecast services. Check your signal and tap Refresh.';
   busy = false; $('refresh').disabled = false; $('refresh').textContent = 'Refresh'; draw();
@@ -129,7 +132,7 @@ function draw() {
     if (!wx.alerts) st.push('Weather alerts could not be loaded.');
   }
   $('status').textContent = st.join(' ');
-  grid(o); map(sel); detail(sel); alerts(sel);
+  grid(o); map(sel); storms(sel); detail(sel); alerts(sel);
 }
 function controls() {
   $('rigs').replaceChildren(...Object.entries(E.RIGS).map(([k, r]) => { const b = el('button', { type: 'button', 'aria-pressed': k === cfg.rig }, r.name); b.onclick = () => { cfg.rig = k; touched = false; draw(); }; return b; }));
@@ -169,6 +172,58 @@ function map(sel) {
   for (const i of rt.slice(at)) { const l = lv[i] ?? 'n', z = l >= 2 ? 1.15 : .8, g = shape(l); g.setAttribute('transform', `translate(${X(P[i].lon) - 8 * z} ${Y(P[i].lat) - 8 * z}) scale(${z})`); g.append(sv('title', {}, `${place(i)}: ${l === 'n' ? 'no forecast' : LEVELS[l]}`)); m.append(g); }
   for (const i in LABELS) { const [dx, dy, a] = LABELS[i], on = rt.includes(i); if (!on && ['kearney', 'rawlins'].includes(i)) continue; m.append(sv('text', { x: X(P[i].lon) + dx, y: Y(P[i].lat) + dy, 'text-anchor': a, opacity: on ? 1 : .65 }, place(i) + (stops.has(i) ? ' (night)' : ''))); }
 }
+// ---- Storm tracker ----
+const STORM = ['Quiet', 'Some weather', 'Storm', 'Major storm'];
+let cellKey = null;
+// Solid = both models agree. Hollow = only one shows it.
+function stormIcon(c) {
+  if (c.level == null) return icon('n');
+  if (!c.level) { const s = sv('svg', { viewBox: '0 0 16 16', class: 'ic', 'aria-hidden': 'true' }); s.append(sv('circle', { cx: 8, cy: 8, r: 2, fill: 'var(--ln)' })); return s; }
+  if (c.level === 1 || c.agree) return icon(c.level);
+  const s = sv('svg', { viewBox: '-1 -1 18 18', class: 'ic', 'aria-hidden': 'true' });
+  s.append(sv('path', { d: SHAPE[c.level], fill: 'none', stroke: `var(--l${c.level})`, 'stroke-width': 2 }), sv('path', { d: MARK[c.level], fill: 'none', stroke: 'var(--ink)', 'stroke-width': 1.8, 'stroke-linecap': 'round' })); return s;
+}
+const inches = n => n < 0.5 ? 'little or no snow' : n < 1.5 ? 'about 1 in' : `about ${Math.round(n)} in`;
+const span = (a, b) => a === b ? fmtD(a) : `${fmtD(a)} to ${fmtD(b)}`;
+function snowText([us, eu]) {
+  const lo = Math.round(Math.min(us, eu)), hi = Math.round(Math.max(us, eu));
+  if (!hi) return 'Mostly wind, little snow';
+  return lo < 1 ? `Up to ${hi} in of snow on the ${us > eu ? 'US' : 'European'} model, little on the other` : lo === hi ? `About ${hi} in of snow` : `${lo} to ${hi} in of snow`;
+}
+function stormSteps(sel) { return !sel ? [] : sel.days.flatMap(d => d.steps.map(t => ({ region: S.regionOf(P[t.id]), day: E.localDate(t.ms, 'America/Denver') }))); }
+function storms(sel) {
+  const data = wx && wx.storm, list = $('stormlist'), tb = $('stormgrid'), today = E.localDate(Date.now(), 'America/Denver');
+  $('stormscroll').hidden = $('stormcell').hidden = $('stormkey').hidden = !data;
+  if (!data) { tb.replaceChildren(); return list.replaceChildren(el('p', { class: 'note' }, busy || !wx ? 'Loading…' : 'The storm outlook could not be loaded. Tap Refresh to try again.')); }
+  const steps = stormSteps(sel), mine = new Set(steps.map(s => s.region)), found = S.storms(data).filter(s => s.to >= today);
+  const old = Date.now() - data.at > 6 * STALE ? [el('p', { class: 'small' }, `This storm outlook is ${Math.round((Date.now() - data.at) / 36e5)} hours old.`)] : [];
+  list.replaceChildren(...old, ...(found.length ? found.map(s => {
+    const m = S.meets(s, steps, E.addDays), ahead = E.dayDiff(today, s.from);
+    const sure = s.chance === 'likely' ? 'Both models show it' : s.chance === 'possible' ? 'Only one model rates this a storm; the other is weaker or has it elsewhere' : 'Only one model reaches this far';
+    const far = ahead > 7 ? ', and it is over a week away, so details will change' : '';
+    const hit = !m ? 'It misses the plan you have selected.' : m.when === 'near' ? `Close call: it's in ${S.REGIONS[m.region].name} within two days of your selected plan, and storm timing often shifts.` : m.when === 'during' ? `Your selected plan meets it ${fmtD(m.day)} in ${S.REGIONS[m.region].name}.` : `Your selected plan crosses ${S.REGIONS[m.region].name} the day after it, ${fmtD(m.day)}. Expect leftover snow or ice.`;
+    const agreed = s.cells.some(c => c.agree);
+    return el('div', { class: 'storm' }, el('h3', {}, stormIcon({ level: s.major ? 3 : 2, agree: agreed }), ` ${s.major ? 'Major storm' : 'Storm'} ${s.chance === 'likely' ? 'likely' : 'possible'}, ${span(s.from, s.to)}`),
+      el('p', {}, `${s.regions.map(r => S.REGIONS[r].name).join('; ')}.`), el('p', {}, `Worst-hit region: ${snowText(s.totals).replace(/^[A-Z](?=[a-z])/, x => x.toLowerCase())}. Gusts to ${s.gust} mph.${s.ice ? ' Freezing rain risk.' : ''}`), el('p', {}, el('b', {}, hit)), el('p', { class: 'small' }, `${sure}${far}.`));
+  }) : [el('p', { class: 'note' }, 'No widespread storms in the outlook right now.')]));
+  const C = S.cells(data), idx = data.days.map((d, i) => i).filter(i => data.days[i] >= today && Object.values(C).some(r => r[i].level != null)), tripDays = new Set(steps.map(s => s.day));
+  const at = $('stormscroll').scrollLeft;
+  tb.replaceChildren(el('thead', {}, el('tr', {}, el('td'), ...idx.map(i => el('th', { scope: 'col', class: tripDays.has(data.days[i]) ? 'trip' : null }, fmtD(data.days[i], { weekday: 'short' }), el('br'), fmtD(data.days[i], { day: 'numeric' }))))),
+    el('tbody', {}, ...Object.keys(C).map(r => el('tr', {}, el('th', { scope: 'row', class: mine.has(r) ? null : 'off' }, S.REGIONS[r].name), ...idx.map(i => {
+      const c = C[r][i], k = r + c.day, path = steps.some(s => s.region === r && s.day === c.day), label = c.level == null ? 'No forecast' : STORM[c.level] + (c.level >= 2 && !c.agree ? ' (one model only)' : '');
+      const b = el('button', { type: 'button', class: path ? 'path' : null, 'aria-pressed': k === cellKey, 'aria-label': `${S.REGIONS[r].name}, ${fmtD(c.day)}: ${label}`, title: label }, stormIcon(c));
+      b.onclick = () => { cellKey = k; tb.querySelectorAll('[aria-pressed=true]').forEach(x => x.setAttribute('aria-pressed', 'false')); b.setAttribute('aria-pressed', 'true'); cellText(c, label, path); };
+      if (k === cellKey) cellText(c, label, path);
+      return el('td', {}, b);
+    })))));
+  $('stormscroll').scrollLeft = at;
+}
+function cellText(c, label, path) {
+  const one = (m, i) => c.by[i] ? `${m}: ${inches(c.by[i].snow)}, gusts ${c.by[i].gust} mph${c.by[i].ice >= .1 ? ', freezing rain' : ''}.` : `${m}: no forecast this far out.`;
+  $('stormcell').replaceChildren(el('b', {}, `${S.REGIONS[c.region].name}, ${fmtD(c.day)}: ${label}.`), ` ${Object.values(S.MODELS).map(one).join(' ')}${path ? ' You would be here that day.' : ''}`);
+}
+$('stormkey').replaceChildren(...[[{ level: 1 }, 'Some weather'], [{ level: 2, agree: true }, 'Storm'], [{ level: 3, agree: true }, 'Major storm'], [{ level: 3, agree: false }, 'Hollow: one model only']].map(([c, t]) => el('li', {}, stormIcon(c), t)), el('li', {}, el('span', { class: 'pathkey' }), 'Your selected plan'));
+
 function detail(r) {
   const box = $('detail'); if (!r || !wx) return box.replaceChildren();
   const out = [el('h2', {}, `${fmtD(r.date, { weekday: 'long', month: 'long', day: 'numeric' })} by ${ROUTES[r.route].name}`), el('p', {}, story(r))];
@@ -210,7 +265,7 @@ $('copy').onclick = async () => {
   const url = location.origin + location.pathname + '#' + new URLSearchParams({ rig: cfg.rig, days: cfg.count, leave: cfg.depart, hours: cfg.maxDrive, ...(cfg.first ? { first: cfg.first } : {}) });
   try { await navigator.clipboard.writeText(url); $('copied').textContent = 'Copied.'; } catch { $('copied').textContent = url; }
 };
-draw(); if (!wx || Date.now() - wx.at > 36e5) refresh();
-document.addEventListener('visibilitychange', () => { if (!document.hidden && (!wx || Date.now() - wx.at > 36e5)) refresh(); });
+draw(); if (needs()) refresh();
+document.addEventListener('visibilitychange', () => { if (!document.hidden && needs()) refresh(); });
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js');
 }

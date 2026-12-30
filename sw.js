@@ -1,5 +1,5 @@
 // Keeps the page itself available with no signal. Forecasts are saved separately by app.js.
-const CACHE = 'tow-v1', FILES = ['./', 'index.html', 'style.css', 'routes.js', 'engine.js', 'app.js', 'manifest.webmanifest', 'icon.svg'];
+const CACHE = 'tow-v2', FILES = ['./', 'index.html', 'style.css', 'routes.js', 'engine.js', 'storms.js', 'app.js', 'manifest.webmanifest', 'icon.svg'];
 self.addEventListener('install', e => e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES)).then(() => self.skipWaiting())));
 self.addEventListener('activate', e => e.waitUntil(caches.keys().then(k => Promise.all(k.filter(x => x !== CACHE).map(x => caches.delete(x)))).then(() => self.clients.claim())));
 self.addEventListener('fetch', e => {

@@ -3,6 +3,7 @@
 A phone-first page that compares three winter routes from Kansas to North Idaho for a truck and trailer, by departure day. Plain HTML and JavaScript, no build step, no keys.
 
 - `engine.js`: weather limits and the trip simulation. Change `LIMITS` or `RIGS` here.
+- `storms.js`: regional storm tracker. Change `REGIONS` or the limits in `rate` here.
 - `app.js`, `style.css`, `index.html`: the page.
 - `routes.js`: route data, made by `python3 tools/build_routes.py`.
 - `sw.js`: offline copy of the page.

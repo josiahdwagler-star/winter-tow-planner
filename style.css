@@ -50,4 +50,15 @@ summary::after{content:"+";margin-left:auto;font-size:24px}details[open]>summary
 dt{font-weight:600}dd{margin:0 0 10px}
 .form{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:12px}.form label{display:grid;gap:4px;font-size:15px}
 .limits{border-collapse:collapse;width:100%;font-size:15px}.limits th,.limits td{text-align:left;padding:7px 6px 7px 0;border-bottom:1px solid var(--line);vertical-align:top}
+.scroll{overflow-x:auto;margin-top:14px}
+#stormgrid{border-collapse:separate;border-spacing:2px}
+#stormgrid th{font-size:13.5px;font-weight:600;line-height:1.2;text-align:left;padding:2px 6px 2px 0}
+#stormgrid thead th{text-align:center;padding:2px;font-weight:400;color:var(--mute)}#stormgrid thead th.trip{color:var(--ink);font-weight:800}
+#stormgrid th[scope=row]{position:sticky;left:0;background:var(--bg);width:124px;min-width:124px;z-index:1}
+#stormgrid .off{color:var(--mute);font-weight:400}
+#stormgrid td{padding:0}#stormgrid button{width:40px;min-height:44px;padding:0;border:0;border-radius:5px;background:var(--soft);display:grid;place-items:center}
+#stormgrid button.path{box-shadow:inset 0 0 0 2.5px var(--link)}#stormgrid button[aria-pressed=true]{outline:3px solid var(--ink);outline-offset:-1px}
+#stormgrid .ic,#stormkey .ic{margin:0;width:20px;height:20px}#stormkey .ic{vertical-align:-5px;margin-right:4px}
+.storm{padding:12px 0;border-top:1.5px solid var(--line)}.storm h3{margin:0 0 2px}.storm p{margin:2px 0}
+.pathkey{display:inline-block;width:18px;height:18px;border-radius:4px;box-shadow:inset 0 0 0 2.5px var(--link);vertical-align:-4px;margin-right:5px}
 footer{padding-block:20px 36px}

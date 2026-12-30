@@ -1,7 +1,7 @@
 // Run: node tools/test.js
 const fs = require('fs'), path = require('path'), assert = require('assert');
 global.window = globalThis;
-for (const f of ['routes.js', 'engine.js']) (0, eval)(fs.readFileSync(path.join(__dirname, '..', f), 'utf8'));
+for (const f of ['routes.js', 'engine.js', 'storms.js']) (0, eval)(fs.readFileSync(path.join(__dirname, '..', f), 'utf8'));
 const E = Engine, D = ROUTE_DATA, t0 = Date.parse('2027-01-01T00:00Z'), N = 24 * 16;
 const clear = () => { const f = { t0 }; for (const [k, v] of Object.entries({ temp: 28, gust: 15, snow: 0, rain: 0, ice: 0, vis: 10 })) f[k] = Array(N).fill(v); return f; };
 const all = () => Object.fromEntries(Object.keys(D.points).map(k => [k, clear()]));
@@ -36,4 +36,27 @@ test('weather.gov parsing and merge', () => {
 test('official warnings count only while in force', () => {
   const F = all(), a = Date.parse('2027-01-05T00:00Z'); F.livingston.alerts = [{ from: a, to: a + 36 * 36e5, level: E.alertLevel('High Wind Warning'), text: 'High Wind Warning' }];
   assert.equal(run(F).stopped.to, 'billings'); assert.equal(run(F, { date: '2027-01-08' }).verdict, 'go'); assert.equal(E.alertLevel('Winter Storm Watch'), 1); assert.equal(E.alertLevel('Flood Warning'), 0);
+});
+
+// ---- Storm tracker ----
+const S = Storms, days = Array.from({ length: 10 }, (_, i) => E.addDays('2027-01-05', i));
+const calm = () => ({ days, regions: Object.fromEntries(Object.keys(S.REGIONS).map(r => [r, Object.fromEntries(Object.keys(S.MODELS).map(m => [m, days.map(() => ({ snow: 0, gust: 20, ice: 0 }))]))])) });
+const put = (d, r, i, o, ms = Object.keys(S.MODELS)) => ms.forEach(m => Object.assign(d.regions[r][m][i], o));
+test('no storms when calm', () => assert.equal(S.storms(calm()).length, 0));
+test('a storm moving through neighbours is one storm; a distant one is separate', () => {
+  const d = calm(); put(d, 'smontana', 2, { snow: 4 }); put(d, 'wyoming', 3, { snow: 7 }); put(d, 'highplains', 4, { snow: 3 }); put(d, 'inland', 8, { gust: 52 });
+  const l = S.storms(d); assert.equal(l.length, 2); assert(l[0].major && l[0].chance === 'likely'); assert.deepEqual([l[0].from, l[0].to, l[0].regions.length], ['2027-01-07', '2027-01-09', 3]); assert(!l[1].major);
+});
+test('one model only is "possible"; one-day timing difference still agrees', () => {
+  const d = calm(); put(d, 'utah', 2, { snow: 5 }, ['gfs_seamless']); assert.equal(S.storms(d)[0].chance, 'possible'); put(d, 'utah', 3, { snow: 5 }, ['ecmwf_ifs025']); assert.equal(S.storms(d)[0].chance, 'likely');
+});
+test('model that does not reach the date is not counted as disagreeing', () => { const d = calm(); put(d, 'plains', 9, { snow: 5 }); d.regions.plains.ecmwf_ifs025[9] = null; assert.equal(S.storms(d)[0].chance, 'single'); });
+test('storm meets the plan only in the same region and day, or the day after', () => {
+  const d = calm(); put(d, 'wyoming', 3, { snow: 5 }); const s = S.storms(d)[0], at = (region, day) => (S.meets(s, [{ region, day }], E.addDays) || {}).when;
+  assert.deepEqual([at('wyoming', '2027-01-08'), at('wyoming', '2027-01-09'), at('wyoming', '2027-01-07'), at('wyoming', '2027-01-12'), at('plains', '2027-01-08')], ['during', 'after', 'near', undefined, undefined]);
+});
+test('every stop belongs to a region; one mountain point is not a storm', () => {
+  for (const p of Object.values(D.points)) assert(S.regionOf(p)); assert.equal(S.regionOf(D.points.postfalls), 'wmontana');
+  const j = S.POINTS.map((p, i) => ({ daily: { time: days, ...Object.fromEntries(Object.keys(S.MODELS).flatMap(m => [[`snowfall_sum_${m}`, days.map(() => i % 9 ? 0 : 20)], [`wind_gusts_10m_max_${m}`, days.map(() => 10)], [`weather_code_${m}`, days.map(() => 3)]])) } }));
+  assert.equal(S.storms(S.parse(j)).length, 0);
 });
