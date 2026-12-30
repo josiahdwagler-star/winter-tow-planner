@@ -12,9 +12,10 @@
     vis: [1, 0.5, 0.25],         // miles
     cold: [-5, -20],             // degrees F: breakdown risk with children and dogs aboard
   };
+  // stopMin = minutes stopped per hour of driving.
   const RIGS = {
-    yukon: { name: 'Yukon + 7×14', speed: 70, stopMin: 12 },
-    f150: { name: 'F-150 + 20 ft', speed: 65, stopMin: 13 },
+    yukon: { name: 'Yukon + 7×14', speed: 70, stopMin: 15, mpg: 11, tank: 30 },
+    f150: { name: 'F-150 + 20 ft', speed: 65, stopMin: 9, mpg: 8.5, tank: 36 },
   };
   const DEFAULTS = { depart: 6, maxDrive: 12, stretch: 13.5, latest: 21 };
 
@@ -79,7 +80,7 @@
   // ---- Drive one route from one date ----
   function simulate(data, forecasts, opt) {
     const { points, legs, routes } = data, ids = routes[opt.route], end = ids.length - 1;
-    const rig = Object.assign({}, RIGS[opt.rig], opt.speed ? { speed: opt.speed } : {});
+    const rig = Object.assign({}, RIGS[opt.rig], opt.speed ? { speed: opt.speed } : {}, opt.stopMin ? { stopMin: opt.stopMin } : {});
     const s = Object.assign({}, DEFAULTS, opt.settings), now = opt.now || 0;
     let pos = Math.max(0, ids.indexOf(opt.from || ids[0])), date = opt.date, waits = 0;
     const days = [];

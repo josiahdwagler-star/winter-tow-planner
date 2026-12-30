@@ -5,7 +5,7 @@
 <title>Winter tow planner</title>
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex">
-<meta name="description" content="Compares winter routes from Kansas to North Idaho for a truck and trailer, by departure day.">
+<meta name="description" content="Compares winter routes from Kansas to North Idaho for a truck and trailer, with stops, fuel and hotels.">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icon.png">
@@ -30,6 +30,11 @@
     <p id="sub"></p>
     <p id="status" class="small"></p>
   </div></section>
+  <section class="wrap now">
+    <button id="now" type="button">What now?</button> <span class="small">Next stop, fuel and hotels from where you are.</span>
+    <div id="nowout" role="status"></div>
+    <details id="helpbox"><summary>Emergency help nearby</summary><div id="help"></div></details>
+  </section>
   <div class="wrap two">
     <section>
       <h2>Pick a day and route</h2>
@@ -81,24 +86,30 @@
         <label>Leave at <select id="depart"></select></label>
         <label>Pace <select id="pace"><option value="12">2 long days (up to 12 h driving)</option><option value="9">3 easier days (up to 9 h driving)</option></select></label>
         <label>Dry-road towing speed <input type="number" id="speed" min="50" max="80" inputmode="numeric"></label>
+        <label>Time spent stopped <select id="stoptime"></select></label>
+        <label>Fill up about every (miles) <input type="number" id="fill" min="80" max="280" step="10" inputmode="numeric"></label>
+        <label>Towing mpg <input type="number" id="mpg" min="5" max="20" step="0.5" inputmode="decimal"></label>
       </div>
       <p><button id="copy" type="button">Copy link with these settings</button> <span id="copied" class="small" role="status"></span></p>
-      <p class="small">Settings stay on this phone. Speed is saved separately for each rig.</p>
+      <p class="small">Settings stay on this phone. Speed, stops and fuel are saved separately for each rig.</p>
     </details>
     <details>
       <summary>How the ratings work</summary>
       <table class="limits" id="limits"></table>
       <p>Each stop is judged at the hour you'd get there, not for the day as a whole. “Stop” conditions end the day at the last town before them. Active weather warnings count too. Low visibility only means “Stop” when snow and wind are causing it. Forecast fog is shown as a caution, because long-range models predict too much of it.</p>
-      <p>Driving time allows for a fuel or kid-and-dog stop of about half an hour every 2½ hours, and slower speeds in bad weather. A last day can run to 13½ hours if that finishes the trip.</p>
+      <p>Arrival times include stops: about 15 minutes per driving hour for the Yukon and 9 for the F-150 unless you change it in Trip settings. Bad weather slows the driving speed. A last day can run to 13½ hours if that finishes the trip.</p>
+      <p>Hotels: pet rules were gathered in December 2026 from hotel pages and pet-travel listings, which sometimes disagree. Rooms, prices, parking and neighborhoods are not checked. Breakfast is marked where listed or normal for the chain. Stops, phone numbers and parks come from open map data, so a few may be closed or wrong.</p>
       <p>The storm tracker compares the US (GFS) and European (ECMWF) models over nine regions. A storm means a third or more of a region gets 3 in of snow in a day, 1 in with 40 mph gusts, or 50 mph gusts. Major means 6 in, 3 in with 40 mph gusts, 58 mph gusts, or widespread freezing rain. The tracker does not change the ratings in the day and route table, which come from forecasts along the road.</p>
       <p>The first week uses National Weather Service forecasts. Beyond that it uses Open-Meteo's long-range blend, up to 16 days. Past about 5 days, treat it as a hint, not a plan. Gusts are forecast for an area, so exposed cuts and bridges can be worse.</p>
     </details>
   </section>
 </main>
-<footer class="wrap small">Forecasts: <a href="https://www.weather.gov">National Weather Service</a> and <a href="https://open-meteo.com">Open-Meteo</a>. Roads: <a href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors</a>. A planning aid only. The driver decides.</footer>
+<footer class="wrap small">Forecasts: <a href="https://www.weather.gov">National Weather Service</a> and <a href="https://open-meteo.com">Open-Meteo</a>. Roads: <a href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors</a>. Places: <a href="https://overturemaps.org">Overture Maps Foundation</a>. A planning aid only. The driver decides.</footer>
 <script src="routes.js"></script>
 <script src="engine.js"></script>
 <script src="storms.js"></script>
+<script src="places.js"></script>
+<script src="stops.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

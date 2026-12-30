@@ -1,7 +1,7 @@
 // Run: node tools/test.js
 const fs = require('fs'), path = require('path'), assert = require('assert');
 global.window = globalThis;
-for (const f of ['routes.js', 'engine.js', 'storms.js']) (0, eval)(fs.readFileSync(path.join(__dirname, '..', f), 'utf8'));
+for (const f of ['routes.js', 'engine.js', 'storms.js', 'places.js', 'stops.js']) (0, eval)(fs.readFileSync(path.join(__dirname, '..', f), 'utf8'));
 const E = Engine, D = ROUTE_DATA, t0 = Date.parse('2027-01-01T00:00Z'), N = 24 * 16;
 const clear = () => { const f = { t0 }; for (const [k, v] of Object.entries({ temp: 28, gust: 15, snow: 0, rain: 0, ice: 0, vis: 10 })) f[k] = Array(N).fill(v); return f; };
 const all = () => Object.fromEntries(Object.keys(D.points).map(k => [k, clear()]));
@@ -60,3 +60,25 @@ test('every stop belongs to a region; one mountain point is not a storm', () => 
   const j = S.POINTS.map((p, i) => ({ daily: { time: days, ...Object.fromEntries(Object.keys(S.MODELS).flatMap(m => [[`snowfall_sum_${m}`, days.map(() => i % 9 ? 0 : 20)], [`wind_gusts_10m_max_${m}`, days.map(() => 10)], [`weather_code_${m}`, days.map(() => 3)]])) } }));
   assert.equal(S.storms(S.parse(j)).length, 0);
 });
+
+// ---- Stops, fuel, hotels ----
+const T = Planner, every = {};
+for (const rig of ['yukon', 'f150']) for (const route in D.routes) {
+  const r = run(all(), { rig, route, settings: { depart: 6 } }), at = T.marks(D, route), list = T.along(D, PLACES, route); let since = 0;
+  every[rig + route] = r.days.map(d => { const p = T.planDay(d, list, at, { rig, sinceFill: since }); const o = { d, p, at, since }; since = p.sinceFill; return o; });
+}
+test('breaks are never more than about 3 hours apart for the family, 4 for the F-150', () => {
+  for (const k in every) for (const { d, p } of every[k]) { const t = [d.depart, ...p.stops.map(s => s.ms), d.arrive]; for (let i = 1; i < t.length; i++) assert((t[i] - t[i - 1]) / 36e5 < (k[0] === 'y' ? 3.1 : 4), `${k} ${d.from}: ${((t[i] - t[i - 1]) / 36e5).toFixed(1)} h`); }
+});
+test('neither rig goes past 80% of a tank between fills, counting overnight', () => {
+  for (const k in every) { const rig = E.RIGS[k.startsWith('y') ? 'yukon' : 'f150'], fills = []; let base = 0;
+    for (const { d, p, at } of every[k]) { if (p.fillStart) fills.push(at[d.from]); for (const s of p.stops) if (s.fill) fills.push(s.stop.mile); base = at[d.to]; }
+    const m = [0, ...fills, base]; for (let i = 1; i < m.length; i++) assert(m[i] - m[i - 1] < rig.mpg * rig.tank * .8, `${k}: ${m[i] - m[i - 1]} mi`); }
+});
+test('family days have long breaks with something for dogs or kids', () => { for (const k in every) if (k[0] === 'y') for (const { d, p } of every[k]) if (d.drive > 9) { const l = p.stops.filter(s => s.long); assert(l.length >= 2 && l.every(s => s.stop.play || s.stop.dogs || s.stop.indoor), k); } });
+test('every overnight town has hotels for both rigs, and every phone number is ten digits', () => {
+  for (const [i, p] of Object.entries(D.points)) if (p.town && !['postfalls', 'sterling', 'smithcenter'].includes(i)) { const h = PLACES.hotels[i]; assert(h && h.fam.length && h.solo.length, i); for (const x of [...h.fam, ...h.solo]) assert(!x.ph || /^\d{10}$/.test(x.ph)); }
+  for (const h of PLACES.help) assert(!h[4] || /^\d{10}$/.test(h[4]));
+});
+test('a phone position lands on the right mile', () => { const at = T.marks(D, 'north'), h = T.locate(D, 'north', D.points.billings.lat, D.points.billings.lon); assert(Math.abs(h.mile - at.billings) < 6 && h.off < 4, JSON.stringify(h)); assert(T.locate(D, 'north', 34, -118).off > 300); });
+test('emergency help near Billings is in Billings', () => { const h = T.help(PLACES, 45.78, -108.5); assert(h.er.mi < 10 && h.v24.mi < 10 && h.tire.mi < 12); });

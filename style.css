@@ -61,4 +61,17 @@ dt{font-weight:600}dd{margin:0 0 10px}
 #stormgrid .ic,#stormkey .ic{margin:0;width:20px;height:20px}#stormkey .ic{vertical-align:-5px;margin-right:4px}
 .storm{padding:12px 0;border-top:1.5px solid var(--line)}.storm h3{margin:0 0 2px}.storm p{margin:2px 0}
 .pathkey{display:inline-block;width:18px;height:18px;border-radius:4px;box-shadow:inset 0 0 0 2.5px var(--link);vertical-align:-4px;margin-right:5px}
+.now{padding-block:16px 0!important}.now #now{background:var(--blue);color:#fff;border-color:var(--blue);margin-right:8px}.now details{margin-top:12px;border-bottom:1.5px solid var(--line)}
+.now summary{font-size:16px}
+h4{font-size:17px;margin:20px 0 4px}
+.stops,.plain{list-style:none;margin:0;padding:0}
+.stops>li{padding:10px 0;border-top:1px solid var(--line)}.stops>li:first-child{border-top:0}
+.stops b{font-weight:600}.stops small{display:block;font-size:15px;line-height:1.45;color:var(--mute)}
+.stops small a{display:inline-block;padding-block:3px}
+.tag{display:inline-block;font-size:13.5px;font-weight:600;line-height:1.3;padding:2px 7px;border-radius:5px;background:var(--soft);margin-left:6px;white-space:nowrap}
+.tag.fuel{background:var(--blue);color:#fff}
+.town>summary{font-size:16.5px;gap:6px}.town>summary .small{font-weight:400}
+.call{display:flex;gap:10px;align-items:flex-start;justify-content:space-between}.call>div{flex:1}
+.call>a{flex:none;min-height:44px;min-width:76px;display:grid;place-items:center;padding:4px 14px;border-radius:8px;border:1.5px solid var(--link);font-weight:600;text-decoration:none}
+.pair{display:flex;flex-wrap:wrap;gap:4px 18px;margin:4px 0 10px}.pair a{display:inline-flex;align-items:center;min-height:44px}
 footer{padding-block:20px 36px}
